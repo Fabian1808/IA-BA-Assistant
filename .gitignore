@@ -1,0 +1,100 @@
+# Entorno Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+pip-wheel-metadata/
+share/python-wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Entorno virtual
+venv/
+ENV/
+env/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+*.sublime-project
+*.sublime-workspace
+
+# Jupyter
+.ipynb_checkpoints
+*.ipynb
+
+# Variables de entorno
+.env
+.env.local
+.env.*.local
+
+# Base de datos
+*.db
+*.sqlite
+*.sqlite3
+data/
+postgresql_data/
+
+# Almacenamiento de archivos
+uploads/
+data_files/
+output/
+*.parquet
+*.csv
+*.xlsx
+
+# Logs
+*.log
+logs/
+
+# Docker
+.docker/
+docker-compose.override.yml
+
+# Tests
+.coverage
+.pytest_cache/
+htmlcov/
+
+# Archivos temporales
+.tmp/
+.temp/
+temp/
+*.tmp
+
+# OS específicos
+.DS_Store
+Thumbs.db
+
+# Proyectos específicos
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# Node (si agregamos frontend con npm)
+node_modules/
+npm-debug.log
+
+# Archivos de la máquina local
+__MACOSX/
+*.bak
