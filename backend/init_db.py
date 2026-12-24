@@ -1,45 +1,47 @@
-"""
-Database initialization script
-Creates tables and sets up PostgreSQL connection
-"""
-import os
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from models import Base
-from dotenv import load_dotenv
+"""Inicialización de la base de datos.
 
-# Load environment variables
+Por defecto usa SQLite local (``sqlite:///./data/ai_ba.db``). Para PostgreSQL,
+define ``DATABASE_URL`` en el entorno o en ``.env``.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+from sqlalchemy import create_engine
+
+from models import Base
+
 load_dotenv()
 
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://postgres:password@localhost:5432/ai_ba_db")
+DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./data/ai_ba.db")
 
 
-def init_database():
-    """Create all tables in the database"""
-    try:
-        # Create engine
-        engine = create_engine(DATABASE_URL, echo=False)
-        
-        # Create all tables
-        Base.metadata.create_all(bind=engine)
-        
-        print("✅ Database initialized successfully!")
-        print(f"Database URL: {DATABASE_URL}")
-        
-        return engine
-    
-    except Exception as e:
-        print(f"❌ Error initializing database: {e}")
-        print("\nMake sure PostgreSQL is running and the connection string is correct.")
-        print(f"Current DATABASE_URL: {DATABASE_URL}")
-        return None
+def _masked_url(url: str) -> str:
+    if "@" in url and "://" in url:
+        scheme, rest = url.split("://", 1)
+        credentials, host = rest.split("@", 1)
+        user = credentials.split(":", 1)[0]
+        return f"{scheme}://{user}:***@{host}"
+    return url
 
 
-def get_session():
-    """Get a database session"""
-    engine = create_engine(DATABASE_URL)
-    SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
-    return SessionLocal()
+def init_database(url: str | None = None):
+    """Crea todas las tablas en la base configurada."""
+    db_url = url or DATABASE_URL
+    if db_url.startswith("sqlite:///"):
+        Path(db_url.replace("sqlite:///", "", 1)).parent.mkdir(
+            parents=True, exist_ok=True
+        )
+    engine = create_engine(
+        db_url,
+        connect_args={"check_same_thread": False} if db_url.startswith("sqlite") else {},
+    )
+    Base.metadata.create_all(bind=engine)
+    print("Base de datos inicializada correctamente.")
+    print(f"URL: {_masked_url(db_url)}")
+    return engine
 
 
 if __name__ == "__main__":

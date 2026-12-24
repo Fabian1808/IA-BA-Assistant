@@ -1,6 +1,7 @@
-"""
-Data Profiling - Intelligent analysis of uploaded files
-Generates JSON profile with types, missing values, language detection
+"""Perfilado de calidad de archivos CSV/XLSX con Polars.
+
+Calcula tipos inferidos, valores faltantes, valores únicos, idioma y
+posibles problemas de formato en una muestra del archivo.
 """
 import polars as pl
 from typing import Dict, List, Any, Optional

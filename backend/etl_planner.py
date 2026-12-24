@@ -1,25 +1,25 @@
-"""
-ETL Plan Generator - IA generates transformation plans from data profile
-This is where the LLM (AI) acts as the ETL architect
+"""Generador determinista de planes ETL a partir de un perfil de datos.
+
+Usa heurísticas explícitas de nombres y tipos de columna; no hay LLM.
 """
 import json
+import re
 from typing import Dict, List, Any, Optional
 
 
 def generate_etl_plan(profile_json: Dict[str, Any], plan_name: str = "Auto_Limpieza") -> Dict[str, Any]:
-    """
-    Generate an ETL plan from a data profile
-    
-    The AI analyzes the profile and generates a JSON plan with:
-    - column_mapping: Semantic mapping to canonical schema
-    - steps: List of transformation actions
-    
+    """Genera un plan ETL a partir de un perfil de datos.
+
+    Construye, con reglas explícitas:
+    - column_mapping: mapeo semántico a un esquema canónico
+    - steps: acciones de transformación para Polars
+
     Args:
-        profile_json: Output from data_profiler.profile_data()
-        plan_name: Name for the plan
-    
+        profile_json: salida de data_profiler.profile_data()
+        plan_name: nombre del plan
+
     Returns:
-        ETL Plan JSON
+        Diccionario con el plan ETL
     """
     
     if "error" in profile_json:
@@ -71,46 +71,48 @@ def generate_column_mapping(column_names: List[str]) -> Dict[str, str]:
     - "descripción", "producto", "name" → "product_name"
     """
     
-    mapping = {}
-    
+    mapping: Dict[str, str] = {}
+    used_targets: Dict[str, int] = {}
+
     for col in column_names:
-        col_lower = col.lower().strip()
-        
-        # ID columns
-        if any(x in col_lower for x in ['id', 'identificador', 'customer', 'cliente', 'código']):
-            mapped_name = "customer_id"
-        
-        # Amount/Money columns
-        elif any(x in col_lower for x in ['monto', 'amount', 'total', 'ventas', 'ingresos', 'precio', 'valor']):
-            mapped_name = "total_amount"
-        
-        # Region/Location columns
-        elif any(x in col_lower for x in ['region', 'zona', 'área', 'location', 'ubicación', 'país']):
-            mapped_name = "region"
-        
-        # Date columns
-        elif any(x in col_lower for x in ['fecha', 'date', 'created', 'order', 'pedido', 'when']):
+        normalized = _strip_accents(col.lower().strip())
+        tokens = set(re.split(r"[^a-z0-9]+", normalized))
+
+        # El orden importa: "Fecha Pedido" debe ser fecha, no una columna ID.
+        if tokens & {"fecha", "date", "created", "order", "pedido", "when"}:
             mapped_name = "order_date"
-        
-        # Product/Name columns
-        elif any(x in col_lower for x in ['producto', 'product', 'nombre', 'name', 'descripción', 'description']):
+        elif tokens & {"monto", "amount", "total", "ventas", "ingresos", "precio", "valor"}:
+            mapped_name = "total_amount"
+        elif tokens & {"region", "zona", "area", "location", "ubicacion", "pais"}:
+            mapped_name = "region"
+        elif tokens & {"producto", "product", "nombre", "name", "descripcion", "description"}:
             mapped_name = "product_name"
-        
-        # Quantity columns
-        elif any(x in col_lower for x in ['cantidad', 'quantity', 'units', 'unidades']):
+        elif tokens & {"cantidad", "quantity", "units", "unidades"}:
             mapped_name = "quantity"
-        
-        # Category columns
-        elif any(x in col_lower for x in ['categoría', 'category', 'tipo', 'type', 'clase']):
+        elif tokens & {"categoria", "category", "tipo", "type", "clase"}:
             mapped_name = "category"
-        
-        # Default: use original name in snake_case
+        elif tokens & {"id", "identificador", "customer", "cliente", "codigo"}:
+            mapped_name = "customer_id"
         else:
-            mapped_name = col_lower.replace(" ", "_").replace("-", "_")
-        
+            mapped_name = re.sub(r"[^a-z0-9]+", "_", normalized).strip("_") or "columna"
+
+        # Garantiza nombres destino únicos aunque dos columnas caigan en la
+        # misma categoría semántica.
+        count = used_targets.get(mapped_name, 0) + 1
+        used_targets[mapped_name] = count
+        if count > 1:
+            mapped_name = f"{mapped_name}_{count}"
+
         mapping[col] = mapped_name
-    
+
     return mapping
+
+
+def _strip_accents(text: str) -> str:
+    replacements = str.maketrans(
+        "áéíóúüñàèìòù", "aeiouunaeiou"
+    )
+    return text.translate(replacements)
 
 
 def generate_transformation_steps(

@@ -1,119 +1,54 @@
 #!/usr/bin/env python3
+"""Ayuda a verificar o instalar Git en Windows.
+
+No publica el repositorio ni contiene rutas o credenciales personales.
 """
-Script para instalar Git en Windows
-"""
+from __future__ import annotations
+
 import subprocess
 import sys
 import webbrowser
-import time
-
-def print_header():
-    print("\n" + "="*70)
-    print("  INSTALADOR DE GIT PARA WINDOWS")
-    print("  AI Business Analyst Assistant")
-    print("="*70 + "\n")
-
-def main():
-    print_header()
-    
-    # Verificar si Git ya está instalado
-    result = subprocess.run("git --version", shell=True, capture_output=True, text=True)
-    
-    if result.returncode == 0:
-        print("✅ Git ya está instalado:")
-        print(f"   {result.stdout.strip()}\n")
-        return True
-    
-    print("❌ Git no está instalado\n")
-    
-    print("OPCIONES DE INSTALACIÓN:\n")
-    print("1️⃣  Descargar e instalar manualmente (RECOMENDADO)")
-    print("2️⃣  Usar winget (si tienes PowerShell 7+)")
-    print("3️⃣  Ver instrucciones detalladas")
-    print("4️⃣  Cancelar\n")
-    
-    choice = input("Elige una opción (1-4): ").strip()
-    
-    if choice == "1":
-        print("\n📥 Abriendo página de desarga de Git...\n")
-        webbrowser.open("https://git-scm.com/download/win")
-        print("✅ Se abrió la página. Descarga el instalador de 64-bit.")
-        print("   Después de instalar, reinicia PowerShell y ejecuta:")
-        print("   → python push_to_github.py\n")
-        return False
-    
-    elif choice == "2":
-        print("\n⏳ Intentando instalar con winget...\n")
-        result = subprocess.run("winget install Git.Git", shell=True, capture_output=True, text=True)
-        
-        if result.returncode == 0:
-            print("✅ Git instalado correctamente con winget")
-            print("   Reinicia PowerShell y ejecuta:")
-            print("   → python push_to_github.py\n")
-            return True
-        else:
-            print("❌ No se pudo instalar con winget")
-            print("   Intenta la Opción 1 (descarga manual)\n")
-            return False
-    
-    elif choice == "3":
-        print_instructions()
-        return False
-    
-    else:
-        print("Cancelado.\n")
-        return False
 
 
-def print_instructions():
-    print("""
-═══════════════════════════════════════════════════════════════════
-
+def print_instructions() -> None:
+    print(
+        """
 GUÍA: INSTALAR GIT EN WINDOWS
 
-═══════════════════════════════════════════════════════════════════
+1. Descarga Git for Windows desde https://git-scm.com/download/win
+2. Ejecuta el instalador y acepta las opciones por defecto.
+3. Abre una terminal nueva y verifica: git --version
+4. Entra a la carpeta del proyecto y configura tu identidad:
+   git config user.name "Tu Nombre"
+   git config user.email "tu@email.com"
+   git config --global credential.helper manager
 
-PASO 1: Descargar Git for Windows
-   → Url: https://git-scm.com/download/win
-   → Elige "64-bit Git for Windows Setup"
-   → Guarda el archivo (ej: Git-2.46.0-64-bit.exe)
+Alternativa con winget (PowerShell):
+   winget install Git.Git
+"""
+    )
 
-PASO 2: Ejecutar el instalador
-   → Haz clic en el archivo descargado
-   → Se abrirá un asistente
 
-PASO 3: Configurar instalación
-   → Next → Next → Next (aceptar valores por defecto)
-   → "Use Git from Windows Command Prompt"
-   → Next hasta el final
-   → Install
-   → Finish
+def main() -> int:
+    result = subprocess.run(
+        ["git", "--version"], capture_output=True, text=True, check=False
+    )
+    if result.returncode == 0:
+        print(f"Git disponible: {result.stdout.strip()}")
+        print("Configura tu identidad con git config user.name y user.email.")
+        return 0
 
-PASO 4: Verificar instalación
-   → Abre una nueva PowerShell
-   → Escribe: git --version
-   → Debería mostrar: git version 2.x.x
-
-PASO 5: Volver a ejecutar nuestro script
-   → cd C:\Users\PEEGS0000096\Documents\python\ai-ba-assistant
-   → python push_to_github.py
-
-═══════════════════════════════════════════════════════════════════
-
-ALTERNATIVA: winget (PowerShell 7+)
-   → Abre PowerShell como administrador
-   → Escribe: winget install Git.Git
-   → Cuando termine, reinicia PowerShell
-
-═══════════════════════════════════════════════════════════════════
-""")
+    print("Git no está instalado.")
+    print("1) Abrir la página de descarga")
+    print("2) Ver instrucciones")
+    choice = input("Elige 1 o 2: ").strip()
+    if choice == "1":
+        webbrowser.open("https://git-scm.com/download/win")
+        print("Descarga el instalador y vuelve a ejecutar este script.")
+    else:
+        print_instructions()
+    return 1
 
 
 if __name__ == "__main__":
-    try:
-        success = main()
-        if not success:
-            sys.exit(1)
-    except Exception as e:
-        print(f"❌ Error: {str(e)}")
-        sys.exit(1)
+    sys.exit(main())

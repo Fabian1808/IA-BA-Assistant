@@ -1,7 +1,4 @@
-"""
-ETL Core - Execution engine for ETL plans using Polars
-Ultra-fast data transformations with Parquet storage
-"""
+"""Motor de ejecución de planes ETL con Polars y salida en Parquet."""
 import polars as pl
 from typing import Dict, List, Any, Optional
 import os
@@ -312,8 +309,8 @@ def save_to_parquet(df: pl.DataFrame, output_dir: str) -> Optional[str]:
         Path(output_dir).mkdir(parents=True, exist_ok=True)
         
         # Generate filename with timestamp
-        from datetime import datetime
-        timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        from datetime import datetime, timezone
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
         output_filename = f"data_v1_{timestamp}.parquet"
         output_path = os.path.join(output_dir, output_filename)
         

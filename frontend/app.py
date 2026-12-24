@@ -1,469 +1,348 @@
+"""Frontend Streamlit del asistente ETL.
+
+Carga CSV/XLSX, muestra el perfil de calidad, permite revisar el plan de
+limpieza generado por reglas y ejecutarlo con Polars.
 """
-Streamlit Frontend - AI-BA Assistant
-Multi-tenant UI for ETL and Analysis
-"""
-import streamlit as st
-import requests
+from __future__ import annotations
+
 import json
 import os
-from typing import Optional, Dict, List, Any
-from datetime import datetime
+from typing import Any, Dict, Optional
 
-# Configuration
-BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000")
+import requests
+import streamlit as st
 
-# Page config
+BACKEND_URL = os.getenv("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
+
 st.set_page_config(
-    page_title="AI Business Analyst Assistant",
+    page_title="Asistente ETL de Datos",
     page_icon="📊",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
-# Custom CSS
-st.markdown("""
-    <style>
-    .success-box {
-        background-color: #d4edda;
-        border: 1px solid #c3e6cb;
-        padding: 10px;
-        border-radius: 5px;
-    }
-    .error-box {
-        background-color: #f8d7da;
-        border: 1px solid #f5c6cb;
-        padding: 10px;
-        border-radius: 5px;
-    }
-    .info-box {
-        background-color: #d1ecf1;
-        border: 1px solid #bee5eb;
-        padding: 10px;
-        border-radius: 5px;
-    }
-    </style>
-""", unsafe_allow_html=True)
 
-
-# ==================== SESSION STATE MANAGEMENT ====================
-
-def init_session_state():
-    """Initialize session state variables"""
-    if "token" not in st.session_state:
-        st.session_state.token = None
-    if "user_id" not in st.session_state:
-        st.session_state.user_id = None
-    if "username" not in st.session_state:
-        st.session_state.username = None
-    if "current_project_id" not in st.session_state:
-        st.session_state.current_project_id = None
-    if "current_file_id" not in st.session_state:
-        st.session_state.current_file_id = None
-    if "etl_plan" not in st.session_state:
-        st.session_state.etl_plan = None
-    if "processed_data_path" not in st.session_state:
-        st.session_state.processed_data_path = None
+def init_session_state() -> None:
+    defaults = {
+        "token": None,
+        "user_id": None,
+        "username": None,
+        "project_id": None,
+        "file_id": None,
+        "profile": None,
+        "plan_id": None,
+        "plan": None,
+        "last_execution": None,
+    }
+    for key, value in defaults.items():
+        if key not in st.session_state:
+            st.session_state[key] = value
 
 
 init_session_state()
 
 
-# ==================== HELPER FUNCTIONS ====================
-
-def get_headers() -> Dict[str, str]:
-    """Get request headers with JWT token"""
+def auth_headers() -> Dict[str, str]:
+    headers = {"Content-Type": "application/json"}
     if st.session_state.token:
-        return {
-            "Authorization": f"Bearer {st.session_state.token}",
-            "Content-Type": "application/json"
-        }
-    return {"Content-Type": "application/json"}
+        headers["Authorization"] = f"Bearer {st.session_state.token}"
+    return headers
 
 
-def api_request(method: str, endpoint: str, **kwargs) -> Optional[Dict]:
-    """Make authenticated API request"""
+def api_request(method: str, endpoint: str, **kwargs) -> Optional[Dict[str, Any]]:
+    """Llama al backend y muestra errores legibles."""
+    headers = auth_headers()
+    if "files" in kwargs:
+        headers.pop("Content-Type", None)
+    headers.update(kwargs.pop("headers", {}))
     try:
-        url = f"{BACKEND_URL}{endpoint}"
-        headers = get_headers()
-        
-        if method.upper() == "GET":
-            response = requests.get(url, headers=headers, **kwargs)
-        elif method.upper() == "POST":
-            response = requests.post(url, headers=headers, **kwargs)
-        elif method.upper() == "PUT":
-            response = requests.put(url, headers=headers, **kwargs)
-        else:
-            return None
-        
-        if response.status_code in [200, 201]:
-            return response.json()
-        else:
-            st.error(f"API Error: {response.status_code} - {response.text}")
-            return None
-    
-    except Exception as e:
-        st.error(f"Request failed: {str(e)}")
+        response = requests.request(
+            method.upper(),
+            f"{BACKEND_URL}{endpoint}",
+            headers=headers,
+            timeout=120,
+            **kwargs,
+        )
+    except requests.RequestException as exc:
+        st.error(f"No se pudo conectar con el backend: {exc}")
         return None
 
+    if response.status_code in (200, 201):
+        return response.json()
+    try:
+        detail = response.json().get("detail", response.text)
+    except ValueError:
+        detail = response.text
+    st.error(f"Error {response.status_code}: {detail}")
+    return None
 
-# ==================== AUTHENTICATION PAGE ====================
 
-def page_auth():
-    """Authentication page - Register and Login"""
-    
+def page_auth() -> None:
     col1, col2, col3 = st.columns([1, 2, 1])
-    
     with col2:
-        st.markdown("# 🔐 AI Business Analyst Assistant")
+        st.markdown("# 📊 Asistente ETL de Datos")
+        st.caption("Perfilado, planificación y ejecución de limpieza con reglas y Polars")
         st.markdown("---")
-        
-        tab1, tab2 = st.tabs(["📝 Registrarse", "🔓 Iniciar Sesión"])
-        
-        with tab1:
-            st.subheader("Crear Nueva Cuenta")
-            
+        tab_register, tab_login = st.tabs(["Registrarse", "Iniciar sesión"])
+
+        with tab_register:
             with st.form("register_form"):
-                username = st.text_input("Usuario", placeholder="tu_usuario")
-                email = st.text_input("Email", placeholder="tu@email.com")
-                full_name = st.text_input("Nombre Completo (opcional)")
-                password = st.text_input("Contraseña", type="password")
-                password_confirm = st.text_input("Confirmar Contraseña", type="password")
-                
-                submitted = st.form_submit_button("📝 Registrarse", use_container_width=True)
-                
-                if submitted:
-                    if password != password_confirm:
-                        st.error("Las contraseñas no coinciden")
-                    elif len(password) < 6:
-                        st.error("La contraseña debe tener al menos 6 caracteres")
-                    else:
-                        result = api_request("POST", "/register", json={
+                username = st.text_input("Usuario", placeholder="analista")
+                email = st.text_input("Email", placeholder="analista@empresa.com")
+                full_name = st.text_input("Nombre completo (opcional)")
+                password = st.text_input("Contraseña (mínimo 8 caracteres)", type="password")
+                password_confirm = st.text_input("Confirmar contraseña", type="password")
+                submitted = st.form_submit_button("Crear cuenta", use_container_width=True)
+            if submitted:
+                if password != password_confirm:
+                    st.error("Las contraseñas no coinciden")
+                elif len(password) < 8:
+                    st.error("La contraseña debe tener al menos 8 caracteres")
+                else:
+                    result = api_request(
+                        "POST",
+                        "/register",
+                        json={
                             "username": username,
                             "email": email,
                             "password": password,
-                            "full_name": full_name
-                        })
-                        
-                        if result:
-                            st.session_state.token = result["access_token"]
-                            st.session_state.user_id = result["user_id"]
-                            st.session_state.username = username
-                            st.success("✅ Cuenta creada. Redirigiendo...")
-                            st.rerun()
-        
-        with tab2:
-            st.subheader("Iniciar Sesión")
-            
-            with st.form("login_form"):
-                username = st.text_input("Usuario")
-                password = st.text_input("Contraseña", type="password")
-                
-                submitted = st.form_submit_button("🔓 Iniciar Sesión", use_container_width=True)
-                
-                if submitted:
-                    result = api_request("POST", "/login", json={
-                        "username": username,
-                        "password": password
-                    })
-                    
+                            "full_name": full_name or None,
+                        },
+                    )
                     if result:
                         st.session_state.token = result["access_token"]
                         st.session_state.user_id = result["user_id"]
                         st.session_state.username = username
-                        st.success("✅ Sesión iniciada. Redirigiendo...")
+                        st.rerun()
+
+        with tab_login:
+            with st.form("login_form"):
+                username = st.text_input("Usuario")
+                password = st.text_input("Contraseña", type="password")
+                submitted = st.form_submit_button("Iniciar sesión", use_container_width=True)
+            if submitted:
+                result = api_request(
+                    "POST", "/login", json={"username": username, "password": password}
+                )
+                if result:
+                    st.session_state.token = result["access_token"]
+                    st.session_state.user_id = result["user_id"]
+                    st.session_state.username = username
+                    st.rerun()
+
+
+def sidebar() -> None:
+    with st.sidebar:
+        st.markdown(f"### 👤 {st.session_state.username}")
+        if st.button("Cerrar sesión", use_container_width=True):
+            for key in (
+                "token",
+                "user_id",
+                "username",
+                "project_id",
+                "file_id",
+                "profile",
+                "plan_id",
+                "plan",
+                "last_execution",
+            ):
+                st.session_state[key] = None
+            st.rerun()
+
+        st.markdown("---")
+        st.subheader("Proyectos")
+        projects = api_request("GET", "/projects") or []
+        if projects:
+            names = {p["id"]: p["project_name"] for p in projects}
+            ids = list(names.keys())
+            current = st.session_state.project_id
+            index = ids.index(current) if current in ids else 0
+            selected = st.selectbox(
+                "Selecciona un proyecto",
+                options=ids,
+                index=index,
+                format_func=lambda project_id: names[project_id],
+            )
+            if selected != st.session_state.project_id:
+                st.session_state.project_id = selected
+                st.session_state.file_id = None
+                st.session_state.profile = None
+                st.session_state.plan_id = None
+                st.session_state.plan = None
+                st.session_state.last_execution = None
+                st.rerun()
+        else:
+            st.caption("Aún no tienes proyectos.")
+
+        with st.expander("➕ Nuevo proyecto"):
+            with st.form("new_project_form"):
+                project_name = st.text_input("Nombre")
+                description = st.text_input("Descripción (opcional)")
+                create = st.form_submit_button("Crear proyecto", use_container_width=True)
+            if create:
+                if not project_name.strip():
+                    st.warning("Escribe un nombre para el proyecto")
+                else:
+                    created = api_request(
+                        "POST",
+                        "/projects",
+                        json={
+                            "project_name": project_name.strip(),
+                            "description": description or None,
+                        },
+                    )
+                    if created:
+                        st.session_state.project_id = created["id"]
+                        st.success("Proyecto creado")
                         st.rerun()
 
 
-# ==================== MAIN APP PAGE ====================
-
-def page_main():
-    """Main application page"""
-    
-    # Sidebar
-    with st.sidebar:
-        st.markdown(f"### 👤 {st.session_state.username}")
-        
-        if st.button("🚪 Cerrar Sesión", use_container_width=True):
-            st.session_state.token = None
-            st.session_state.user_id = None
-            st.session_state.username = None
-            st.rerun()
-        
-        st.markdown("---")
-        
-        # Project selector
-        st.subheader("📁 Proyectos")
-        
-        projects = api_request("GET", "/projects")
-        if projects:
-            project_names = {p["id"]: p["project_name"] for p in projects}
-            selected_project = st.selectbox(
-                "Selecciona un proyecto",
-                options=list(project_names.keys()),
-                format_func=lambda x: project_names[x]
-            )
-            st.session_state.current_project_id = selected_project
-        
-        if st.button("➕ Nuevo Proyecto", use_container_width=True):
-            st.session_state.show_new_project_dialog = True
-    
-    # Main content
-    st.markdown("# 📊 AI Business Analyst Assistant - Fase 1 ETL")
-    
-    # Tabs for different views
-    tab1, tab2, tab3 = st.tabs(["📤 Cargar Datos", "🔧 Planes ETL", "📈 Análisis"])
-    
-    with tab1:
-        page_upload_data()
-    
-    with tab2:
-        page_etl_plans()
-    
-    with tab3:
-        page_analysis()
-
-
-# ==================== TAB 1: UPLOAD DATA ====================
-
-def page_upload_data():
-    """Data upload interface"""
-    
-    if not st.session_state.current_project_id:
-        st.warning("⚠️ Selecciona un proyecto primero")
-        return
-    
-    st.subheader("📤 Cargar Archivo de Datos")
-    
-    col1, col2 = st.columns([2, 1])
-    
-    with col1:
-        st.info("📌 Soportados: CSV, Excel (.xlsx, .xls)")
-        
-        uploaded_file = st.file_uploader(
-            "Arrastra tu archivo aquí o haz clic para seleccionar",
-            type=["csv", "xlsx", "xls"],
-            key=f"file_uploader_{st.session_state.current_project_id}"
-        )
-        
-        if uploaded_file and st.button("📤 Subir Archivo", use_container_width=True):
-            with st.spinner("Analizando archivo..."):
-                # Upload file
-                files = {"file": (uploaded_file.name, uploaded_file, "application/octet-stream")}
-                
-                result = api_request(
-                    "POST",
-                    f"/upload_file?project_id={st.session_state.current_project_id}",
-                    files=files
-                )
-                
-                if result and result.get("upload_status") == "success":
-                    st.session_state.current_file_id = result["file_id"]
-                    
-                    # Display profile
-                    st.success("✅ Archivo subido y analizado")
-                    
-                    profile = result.get("profile", {})
-                    
-                    # Display profile information
-                    with st.expander("📋 Perfil de Datos", expanded=True):
-                        col1, col2 = st.columns(2)
-                        
-                        with col1:
-                            st.metric(
-                                "Columnas",
-                                profile.get("column_count", 0)
-                            )
-                            st.metric(
-                                "Filas Analizadas",
-                                profile.get("sampled_rows", 0)
-                            )
-                        
-                        with col2:
-                            st.markdown("**Tipos de Datos Detectados:**")
-                            for col, dtype in profile.get("column_types_inferred", {}).items():
-                                st.text(f"  {col}: {dtype}")
-                        
-                        # Missing values
-                        st.markdown("**Valores Faltantes (%):**")
-                        missing = profile.get("missing_values_pct", {})
-                        for col, pct in missing.items():
-                            st.text(f"  {col}: {pct}%")
-                        
-                        # Errors detected
-                        if profile.get("potential_errors_detected"):
-                            st.warning("⚠️ **Errores Detectados:**")
-                            for error in profile["potential_errors_detected"]:
-                                st.text(f"  • {error}")
-                    
-                    # Button to generate ETL plan
-                    st.markdown("---")
-                    if st.button("🔧 Generar Plan ETL", use_container_width=True, key="gen_etl_plan"):
-                        with st.spinner("Generando plan de limpieza..."):
-                            plan_result = api_request(
-                                "POST",
-                                f"/etl_plan/generate?file_id={st.session_state.current_file_id}&plan_name=Auto_Limpieza"
-                            )
-                            
-                            if plan_result:
-                                st.session_state.etl_plan = plan_result.get("plan")
-                                st.success("✅ Plan generado")
-                                st.rerun()
-
-
-# ==================== TAB 2: ETL PLANS ====================
-
-def page_etl_plans():
-    """ETL plan management and execution"""
-    
-    if not st.session_state.current_project_id:
-        st.warning("⚠️ Selecciona un proyecto primero")
-        return
-    
-    st.subheader("🔧 Planes de Transformación ETL")
-    
-    if st.session_state.etl_plan:
-        plan = st.session_state.etl_plan
-        
-        st.info("💡 **Plan Generado Automáticamente**")
-        
-        # Display plan details
-        with st.expander("📋 Detalles del Plan", expanded=True):
-            col1, col2 = st.columns(2)
-            
-            with col1:
-                st.markdown("**Mapeo de Columnas:**")
-                mapping = plan.get("column_mapping", {})
-                for orig, new in mapping.items():
-                    st.text(f"  {orig} → {new}")
-            
-            with col2:
-                st.markdown("**Pasos de Transformación:**")
-                for i, step in enumerate(plan.get("steps", []), 1):
-                    action = step.get("action", "unknown")
-                    desc = step.get("description", "")
-                    st.text(f"  {i}. {action}: {desc}")
-        
-        # User feedback section
-        st.markdown("---")
-        st.subheader("✏️ Corregir Plan (RLHF)")
-        
-        st.info(
-            "🎯 Si deseas modificar el plan, edita el JSON a continuación. "
-            "El plan actualizado se usará para futuros archivos similares."
-        )
-        
-        plan_json_text = st.text_area(
-            "Edita el plan JSON:",
-            value=json.dumps(plan, indent=2),
-            height=300,
-            key="plan_editor"
-        )
-        
+def render_profile(profile: Dict[str, Any]) -> None:
+    with st.expander("Perfil de datos", expanded=True):
         col1, col2 = st.columns(2)
-        
         with col1:
-            if st.button("💾 Guardar Plan Corregido", use_container_width=True):
-                try:
-                    updated_plan = json.loads(plan_json_text)
-                    
-                    # Save updated plan
-                    result = api_request(
-                        "PUT",
-                        f"/etl_plan/{st.session_state.current_file_id}",
-                        json=updated_plan
-                    )
-                    
-                    if result:
-                        st.success("✅ Plan actualizado y guardado como versión activa")
-                except json.JSONDecodeError:
-                    st.error("❌ JSON inválido")
-        
+            st.metric("Filas analizadas (muestra)", profile.get("sampled_rows", 0))
+            st.metric("Columnas", profile.get("column_count", 0))
         with col2:
-            if st.button("▶️ Ejecutar Plan", use_container_width=True):
-                with st.spinner("Ejecutando transformaciones..."):
-                    # Execute plan
-                    result = api_request(
-                        "POST",
-                        f"/etl_plan/{st.session_state.current_file_id}/execute"
-                    )
-                    
-                    if result and result.get("success"):
-                        st.session_state.processed_data_path = result["output_parquet_path"]
-                        
-                        st.success("✅ Plan ejecutado exitosamente")
-                        
-                        # Display statistics
-                        stats = result.get("statistics", {})
-                        col1, col2, col3 = st.columns(3)
-                        col1.metric("Filas Originales", stats.get("original_rows", 0))
-                        col2.metric("Filas Finales", stats.get("final_rows", 0))
-                        col3.metric("Filas Removidas", stats.get("rows_removed", 0))
-                        
-                        # Display execution log
-                        with st.expander("📋 Log de Ejecución"):
-                            for entry in result.get("execution_log", []):
-                                st.text(f"✓ {entry['action']}: {entry['description']}")
-    else:
-        st.info("⚠️ Carga un archivo primero para generar un plan")
+            for col, dtype in profile.get("column_types_inferred", {}).items():
+                st.text(f"{col}: {dtype}")
+        if profile.get("missing_values_pct"):
+            st.markdown("**Valores faltantes (%):**")
+            for col, pct in profile["missing_values_pct"].items():
+                st.text(f"{col}: {pct}%")
+        errors = profile.get("potential_errors_detected") or []
+        if errors:
+            st.warning("Posibles problemas detectados:")
+            for error in errors:
+                st.text(f"• {error}")
 
 
-# ==================== TAB 3: ANALYSIS ====================
-
-def page_analysis():
-    """Analysis interface (Fase 2)"""
-    
-    if not st.session_state.processed_data_path:
-        st.info("⚠️ Necesitas procesar datos primero (Fase 1: ETL)")
+def tab_upload_data() -> None:
+    if not st.session_state.project_id:
+        st.warning("Selecciona o crea un proyecto en la barra lateral.")
         return
-    
-    st.subheader("📈 Análisis Interactivo (Fase 2)")
-    
-    st.info(
-        "💬 Escribe una pregunta y el sistema generará un dashboard dinámico. "
-        "Ejemplos: 'Muéstrame ventas por región', 'Top 5 productos'"
+
+    st.subheader("Cargar archivo")
+    st.info("Formatos soportados: CSV y XLSX (máximo 25 MB).")
+    uploaded_file = st.file_uploader(
+        "Selecciona un archivo",
+        type=["csv", "xlsx"],
+        key=f"uploader_{st.session_state.project_id}",
     )
-    
-    prompt = st.text_area(
-        "¿Qué quieres analizar?",
-        placeholder="ej: Muéstrame las ventas totales por región...",
-        height=100
+    if uploaded_file and st.button("Subir y perfilar", use_container_width=True):
+        files = {"file": (uploaded_file.name, uploaded_file, "application/octet-stream")}
+        result = api_request(
+            "POST",
+            f"/upload_file?project_id={st.session_state.project_id}",
+            files=files,
+        )
+        if result and result.get("upload_status") == "success":
+            st.session_state.file_id = result["file_id"]
+            st.session_state.profile = result.get("profile")
+            st.session_state.plan_id = None
+            st.session_state.plan = None
+            st.session_state.last_execution = None
+            st.rerun()
+
+    if st.session_state.profile:
+        st.success("Archivo cargado y perfilado.")
+        render_profile(st.session_state.profile)
+        if st.session_state.file_id:
+            if st.button("Generar plan de limpieza", use_container_width=True):
+                plan_result = api_request(
+                    "POST",
+                    f"/etl_plan/generate?file_id={st.session_state.file_id}&plan_name=Auto_Limpieza",
+                )
+                if plan_result:
+                    st.session_state.plan_id = plan_result["plan_id"]
+                    st.session_state.plan = plan_result["plan"]
+                    st.session_state.last_execution = None
+                    st.rerun()
+
+
+def tab_etl_plans() -> None:
+    if not st.session_state.plan_id or not st.session_state.plan:
+        st.info("Sube un archivo y genera un plan para verlo aquí.")
+        return
+
+    plan = st.session_state.plan
+    st.subheader("Plan de limpieza")
+    st.caption(
+        f"Plan #{st.session_state.plan_id} · generado con reglas deterministas "
+        "(no hay modelo de lenguaje involucrado)."
     )
-    
-    if st.button("📊 Generar Análisis", use_container_width=True):
-        if prompt:
-            with st.spinner("Generando análisis..."):
-                st.info("💡 Fase 2 está en desarrollo. Aquí irá el dashboard dinámico.")
-                st.text(f"Prompt: {prompt}")
-        else:
-            st.warning("⚠️ Escribe una pregunta primero")
-    
+
+    col1, col2 = st.columns(2)
+    with col1:
+        st.markdown("**Mapeo de columnas**")
+        for original, target in plan.get("column_mapping", {}).items():
+            st.text(f"{original} → {target}")
+    with col2:
+        st.markdown("**Pasos de transformación**")
+        for i, step in enumerate(plan.get("steps", []), 1):
+            st.text(f"{i}. {step.get('action')}: {step.get('description', '')}")
+
     st.markdown("---")
-    st.subheader("💬 Chat RAG (Respuestas Grounded)")
-    
-    st.info(
-        "💡 Haz preguntas abiertas. El sistema responde con datos reales. "
-        "Luego puedes dar feedback (👍/👎) para mejorar respuestas futuras."
+    st.subheader("Revisar y ejecutar")
+    plan_text = st.text_area(
+        "Edita el plan JSON si lo necesitas",
+        value=json.dumps(plan, indent=2, ensure_ascii=False),
+        height=280,
     )
-    
-    question = st.text_area(
-        "Tu pregunta:",
-        placeholder="ej: ¿Por qué bajaron las ventas en el Norte?",
-        height=80
-    )
-    
-    if st.button("🔍 Obtener Respuesta", use_container_width=True):
-        if question:
-            st.info("💡 RAG Engine en desarrollo...")
-            st.text(f"Pregunta: {question}")
-        else:
-            st.warning("⚠️ Escribe una pregunta primero")
+    col_save, col_run = st.columns(2)
+
+    with col_save:
+        if st.button("Guardar como nueva versión", use_container_width=True):
+            try:
+                updated_plan = json.loads(plan_text)
+            except json.JSONDecodeError as exc:
+                st.error(f"JSON inválido: {exc}")
+            else:
+                result = api_request(
+                    "PUT", f"/etl_plan/{st.session_state.plan_id}", json=updated_plan
+                )
+                if result:
+                    st.session_state.plan_id = result["plan_id"]
+                    st.session_state.plan = result["plan"]
+                    st.success(f"Plan guardado como versión {result.get('new_version')}.")
+
+    with col_run:
+        if st.button("Ejecutar plan", use_container_width=True):
+            result = api_request(
+                "POST", f"/etl_plan/{st.session_state.plan_id}/execute"
+            )
+            if result and result.get("success"):
+                st.session_state.last_execution = result
+                st.rerun()
+
+    execution = st.session_state.last_execution
+    if execution:
+        st.success("Plan ejecutado correctamente.")
+        stats = execution.get("statistics", {})
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Filas originales", stats.get("original_rows", 0))
+        c2.metric("Filas finales", stats.get("final_rows", 0))
+        c3.metric("Filas eliminadas", stats.get("rows_removed", 0))
+        st.caption(f"Parquet generado: {execution.get('output_parquet_path')}")
+        with st.expander("Log de ejecución"):
+            for entry in execution.get("execution_log", []):
+                st.text(
+                    f"✓ {entry.get('action')}: {entry.get('description', '')} "
+                    f"({entry.get('rows_after')} filas)"
+                )
 
 
-# ==================== MAIN FLOW ====================
+def page_main() -> None:
+    sidebar()
+    st.markdown("# 📊 Asistente ETL de Datos")
+    tab_upload, tab_plans = st.tabs(["Cargar datos", "Plan ETL"])
+    with tab_upload:
+        tab_upload_data()
+    with tab_plans:
+        tab_etl_plans()
 
-def main():
-    """Main application flow"""
-    
+
+def main() -> None:
     if not st.session_state.token:
         page_auth()
     else:

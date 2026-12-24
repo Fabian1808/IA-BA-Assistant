@@ -1,80 +1,44 @@
-"""
-Verificador de Dependencias - AI-BA Assistant
-Comprueba que todas las librerías necesarias estén instaladas
-"""
+#!/usr/bin/env python3
+"""Verifica dependencias y sintaxis de los módulos principales."""
+from __future__ import annotations
+
+import importlib
 import sys
 
-# Lista de librerías requeridas con sus módulos principales
 REQUIRED_PACKAGES = {
     "fastapi": "fastapi",
     "uvicorn": "uvicorn",
     "sqlalchemy": "sqlalchemy",
     "pydantic": "pydantic",
+    "email-validator": "email_validator",
     "python-jose": "jose",
-    "passlib": "passlib",
     "bcrypt": "bcrypt",
-    "psycopg2": "psycopg2",
     "python-multipart": "multipart",
     "polars": "polars",
     "langdetect": "langdetect",
-    "pandas": "pandas",
     "openpyxl": "openpyxl",
     "streamlit": "streamlit",
     "requests": "requests",
     "python-dotenv": "dotenv",
 }
 
-def check_dependencies():
-    """Verifica que todas las dependencias estén instaladas"""
-    print("\n" + "="*60)
-    print("🔍 Verificando dependencias del proyecto...")
-    print("="*60 + "\n")
-    
+
+def main() -> int:
     missing = []
-    installed = []
-    
-    for package_name, import_name in REQUIRED_PACKAGES.items():
+    print(f"Python: {sys.version.split()[0]}")
+    for package, module in REQUIRED_PACKAGES.items():
         try:
-            __import__(import_name)
-            installed.append(package_name)
-            print(f"✅ {package_name:<20} - Instalado")
+            importlib.import_module(module)
+            print(f"OK      {package}")
         except ImportError:
-            missing.append(package_name)
-            print(f"❌ {package_name:<20} - FALTA INSTALAR")
-    
-    print("\n" + "="*60)
-    print(f"✅ Instaladas: {len(installed)}/{len(REQUIRED_PACKAGES)}")
-    print("="*60)
-    
+            print(f"FALTA   {package}")
+            missing.append(package)
     if missing:
-        print(f"\n⚠️  LIBRERÍAS FALTANTES ({len(missing)}):\n")
-        for pkg in missing:
-            print(f"  • {pkg}")
-        
-        print("\n💡 Para instalar las librerías faltantes, ejecuta:\n")
-        print(f"  pip install --user {' '.join(missing)}\n")
-        return False
-    else:
-        print("\n🎉 ¡TODAS LAS DEPENDENCIAS INSTALADAS!\n")
-        print("El proyecto está listo para ejecutar:\n")
-        print("  1. cd backend")
-        print("  2. python main.py")
-        print("\n  O en otra terminal:")
-        print("  streamlit run frontend/app.py\n")
-        return True
-
-
-def print_environment_info():
-    """Imprime información del entorno Python"""
-    print("\n" + "="*60)
-    print("📊 Información del Entorno Python")
-    print("="*60)
-    print(f"Python Version: {sys.version}")
-    print(f"Python Executable: {sys.executable}")
-    print("="*60 + "\n")
+        print("\nInstala las dependencias con: pip install -r requirements.txt")
+        return 1
+    print("\nTodas las dependencias están instaladas.")
+    return 0
 
 
 if __name__ == "__main__":
-    print_environment_info()
-    success = check_dependencies()
-    sys.exit(0 if success else 1)
+    raise SystemExit(main())

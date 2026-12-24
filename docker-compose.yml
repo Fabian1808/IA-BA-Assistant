@@ -1,37 +1,33 @@
-version: '3.8'
-
 services:
-  # PostgreSQL Database
   postgres:
-    image: postgres:15-alpine
-    container_name: ai-ba-postgres
+    image: postgres:16-alpine
+    container_name: etl-assistant-postgres
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: password
-      POSTGRES_DB: ai_ba_db
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: ${POSTGRES_DB:-ai_ba_db}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
-      - ai-ba-network
+      - etl-network
 
-  # FastAPI Backend
   backend:
     build:
       context: .
       dockerfile: Dockerfile.backend
-    container_name: ai-ba-backend
+    container_name: etl-assistant-backend
     environment:
-      DATABASE_URL: postgresql://postgres:password@postgres:5432/ai_ba_db
-      SECRET_KEY: your-secret-key-change-in-production
-      ALGORITHM: HS256
-      ACCESS_TOKEN_EXPIRE_MINUTES: 30
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-ai_ba_db}
+      SECRET_KEY: ${SECRET_KEY:?Define SECRET_KEY en .env}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-30}
+      CORS_ORIGINS: http://localhost:8501,http://127.0.0.1:8501
       BACKEND_HOST: 0.0.0.0
       BACKEND_PORT: 8000
     ports:
@@ -41,18 +37,15 @@ services:
         condition: service_healthy
     volumes:
       - ./backend:/app/backend
-      - ./uploads:/app/uploads
-      - ./processed_data:/app/processed_data
     networks:
-      - ai-ba-network
-    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+      - etl-network
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
 
-  # Streamlit Frontend
   frontend:
     build:
       context: .
       dockerfile: Dockerfile.frontend
-    container_name: ai-ba-frontend
+    container_name: etl-assistant-frontend
     environment:
       BACKEND_URL: http://backend:8000
     ports:
@@ -62,12 +55,12 @@ services:
     volumes:
       - ./frontend:/app/frontend
     networks:
-      - ai-ba-network
-    command: streamlit run frontend/app.py
+      - etl-network
+    command: streamlit run frontend/app.py --server.address=0.0.0.0 --server.port=8501
 
 volumes:
   postgres_data:
 
 networks:
-  ai-ba-network:
+  etl-network:
     driver: bridge
